@@ -1,0 +1,2749 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cat and mouse on the Chishui</title>
+
+<!--
+  CAT AND MOUSE ON THE CHISHUI
+  A chase game for one to three players, set on the Long March in 1935.
+  No installation: keep kaplay.js and the music folder in the same folder and open this file in a browser.
+
+  TO DO: the page "Historical context" is still empty.
+  Search for "TO DO" below, or go to the constant CONTEXT in section 5, and write your text there.
+
+  HOW IT WORKS FOR THE PLAYER
+    Menu -> Play -> game -> result -> play again, switch sides or menu
+    Menu -> Historical context
+
+  WHAT IS WHERE IN THIS FILE
+    1. Styles (CSS)             colours, layout, buttons
+    2. Page (HTML)              the empty containers that JavaScript fills
+    3. KAPLAY 3001.0.19         game library by other people, MIT licence, in the separate file kaplay.js
+    4. The project (JavaScript)
+         1  Helpers             6  Painting the map
+         2  Sound               7  The game on screen
+         3  Rules of the game   8  Settings, menus and messages
+         4  Computer player     9  Keyboard
+         5  Texts              10  Start
+
+  WHAT TO CHANGE WHERE
+    Historical context           CONTEXT          (section 5)
+    Messages after a crossing    CROSSED          (section 5)
+    Speed, sprint, difficulty    CFG              (section 3)
+    Length of a game             TIME             (section 3)
+    Music for each screen        MUSIC            (section 2)
+
+  TEST: add #autoplay to the address and start a game. The computer then plays against itself.
+-->
+
+<meta name="description" content="Project Submission from Luis and Felix, The Chase">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Averia+Sans+Libre:wght@400;700&family=Averia+Serif+Libre:wght@400;700&family=Ma+Shan+Zheng&display=swap">
+<style>
+/* ===== Colours and basics ===== */
+:root {
+  color-scheme: light;
+  --paper: #e8e8e3;
+  --ink: #17191b;
+  --soft: #4b5054;
+  --red: #b0231b;
+}
+* {
+  box-sizing: border-box;
+  min-width: 0;
+}
+html,
+body {
+  height: 100%;
+}
+body {
+  margin: 0;
+  background: #17191b;
+  color: var(--ink);
+  font:
+    17px/1.55 "Averia Sans Libre",
+    "Gill Sans",
+    sans-serif;
+  overflow: hidden;
+}
+h1,
+h2,
+h3 {
+  font-family: "Averia Serif Libre", Georgia, serif;
+  line-height: 1.08;
+  margin: 0 0 0.4em;
+  text-wrap: balance;
+}
+p {
+  margin: 0 0 0.8em;
+}
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+:focus-visible {
+  outline: 3px solid #e2574b;
+  outline-offset: 3px;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  height: 100vh;
+  height: 100dvh;
+  background: #d3d5d2;
+}
+
+/* ===== The game map and what lies on it ===== */
+#stage {
+  position: relative;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  overflow: hidden;
+}
+#cv {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  outline: 0;
+}
+
+/* Announcements. .flip is the upside-down copy for a player sitting opposite */
+#ann {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  text-align: center;
+}
+#ann div {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 15%;
+  padding: 0 16px;
+  animation: ann 0.28s ease-out;
+}
+#ann .flip {
+  top: auto;
+  bottom: 62%;
+  transform: rotate(180deg);
+  animation: none;
+}
+#ann:has(.flip) div:not(.flip) {
+  top: 62%;
+}
+#ann b {
+  display: block;
+  font:
+    700 clamp(34px, 6.4vw, 68px)/1.05 "Averia Serif Libre",
+    Georgia,
+    serif;
+  color: var(--red);
+  -webkit-text-stroke: 9px var(--paper);
+  paint-order: stroke;
+  text-wrap: balance;
+}
+#ann span {
+  display: table;
+  margin: 8px auto 0;
+  max-width: min(620px, 100%);
+  background: var(--ink);
+  color: #fff;
+  border-radius: 6px 18px 8px 16px;
+  padding: 8px 20px;
+  font-size: 18px;
+  line-height: 1.35;
+}
+#ann em {
+  display: block;
+  font-style: normal;
+  font-weight: 700;
+  color: #ffb0a6;
+}
+#ann .red b {
+  color: #fff;
+  -webkit-text-stroke-color: var(--red);
+}
+@keyframes ann {
+  from {
+    opacity: 0;
+    transform: scale(1.25);
+  }
+}
+
+/* Countdown before the start and in the last ten seconds */
+#count {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font:
+    700 clamp(96px, 19vmin, 170px) "Averia Serif Libre",
+    Georgia,
+    serif;
+  color: var(--red);
+  pointer-events: none;
+  -webkit-text-stroke: 12px var(--paper);
+  paint-order: stroke;
+  z-index: 2;
+}
+#count span {
+  animation: ann 0.25s ease-out;
+}
+#count.low {
+  opacity: 0.72;
+}
+
+/* Pause button on the middle bridge: invisible until the mouse is near */
+#pz {
+  position: absolute;
+  width: 64px;
+  height: 64px;
+  margin: -32px;
+  border-radius: 50%;
+  border: 3px solid var(--ink);
+  background: var(--paper);
+  padding: 0;
+  opacity: 0;
+  transition: opacity 0.18s;
+  z-index: 1;
+}
+#pz.near,
+#pz.hint,
+#pz:focus-visible {
+  opacity: 0.95;
+}
+#pz::before {
+  content: "";
+  display: inline-block;
+  width: 18px;
+  height: 22px;
+  border: solid var(--ink);
+  border-width: 0 6px;
+  vertical-align: -4px;
+}
+body:not(.live) #pz {
+  display: none;
+}
+
+/* ===== Joysticks and sprint button =====
+   --s: size of a joystick, --m: distance from the edge, --c: colour of the army */
+#ctl {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  --s: 112px;
+  --m: 12px;
+}
+#ctl > * {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+}
+.stick {
+  width: var(--s);
+  height: var(--s);
+  border-radius: 50%;
+  border: 3px solid var(--c);
+  background: rgba(232, 232, 227, 0.38);
+}
+.stick.dn {
+  background: rgba(232, 232, 227, 0.6);
+}
+
+/* ===== Three players: the white army ===== */
+.stick i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 44%;
+  height: 44%;
+  margin: -22%;
+  border-radius: 50%;
+  background: var(--c);
+  opacity: 0.88;
+}
+
+/* The four small arrows */
+.stick u {
+  position: absolute;
+  width: 0;
+  height: 0;
+  border: 6px solid transparent;
+  border-bottom: 8px solid var(--c);
+  border-top: 0;
+  left: calc(50% - 6px);
+  top: 6px;
+}
+.stick u:nth-of-type(2) {
+  top: auto;
+  bottom: 6px;
+  transform: rotate(180deg);
+}
+.stick u:nth-of-type(3) {
+  left: 5px;
+  top: calc(50% - 4px);
+  transform: rotate(-90deg);
+}
+.stick u:nth-of-type(4) {
+  left: auto;
+  right: 5px;
+  top: calc(50% - 4px);
+  transform: rotate(90deg);
+}
+.act {
+  width: 84px;
+  height: 84px;
+  margin: 14px;
+  border-radius: 50%;
+  border: 3px solid var(--c);
+  background: rgba(232, 232, 227, 0.5);
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 16px;
+  padding: 0;
+}
+.act.dn {
+  background: var(--c);
+  color: #fff;
+}
+.act span {
+  display: block;
+}
+
+/* Positions: .top/.bottom/.left/.right is the edge, .e0/.e1 the end of it, .in one place further in */
+.bottom {
+  bottom: var(--m);
+}
+.top {
+  top: var(--m);
+}
+.bottom.e0,
+.top.e1 {
+  left: var(--m);
+}
+.bottom.e1,
+.top.e0 {
+  right: var(--m);
+}
+.top.act span {
+  transform: rotate(180deg);
+}
+.left {
+  left: var(--m);
+}
+.right {
+  right: var(--m);
+}
+.left.e0,
+.right.e0 {
+  top: calc(50% + 6px);
+}
+.left.e1,
+.right.e1 {
+  bottom: calc(50% + 6px);
+}
+@media (max-height: 480px) {
+  #ctl {
+    --s: 100px;
+  }
+  .act {
+    width: 76px;
+    height: 76px;
+    margin: 12px;
+  }
+}
+
+/* ===== Pause menu ===== */
+#menu {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(23, 25, 27, 0.45);
+  z-index: 5;
+}
+#menu div {
+  display: grid;
+  gap: 10px;
+  background: var(--paper);
+  border-radius: 12px 34px 14px 28px;
+  padding: 22px 26px;
+  width: min(300px, 86%);
+}
+#menu .quiet,
+#menu .go {
+  text-align: center;
+}
+
+/* ===== Menu and text pages ===== */
+.cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 14px 26px;
+}
+.cols h3 {
+  margin-top: 0 !important;
+}
+#rules {
+  margin-top: 22px;
+}
+
+/* Box with the rules for one player */
+.pl {
+  border-radius: 12px;
+  padding: 13px 18px;
+  color: #fff;
+  background: var(--c);
+}
+.pl h3 {
+  margin: 0 0 4px !important;
+}
+.pl p {
+  margin: 0 0 7px;
+}
+.pl p:last-child {
+  margin: 0;
+}
+.pl kbd {
+  border-color: #fff;
+}
+
+/* One row of settings */
+.seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 10px;
+}
+.seg > span {
+  flex: 0 0 9.2em;
+}
+.seg button {
+  border: 2px solid var(--ink);
+  background: transparent;
+  border-radius: 22px;
+  min-height: 44px;
+  padding: 4px 16px;
+}
+.seg button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+/* Wins of each player */
+.sc {
+  display: flex;
+  gap: 14px;
+  margin: 6px 0 14px;
+}
+.sc div {
+  flex: 1;
+  border-radius: 12px;
+  color: #fff;
+  padding: 10px 16px;
+  background: var(--c);
+}
+.sc strong {
+  display: block;
+  font:
+    700 44px/1.05 "Averia Serif Libre",
+    Georgia,
+    serif;
+}
+
+/* ===== Panel for menus and texts ===== */
+#ui {
+  z-index: 6;
+}
+@media (max-width: 700px) {
+  .seg > span {
+    flex-basis: 100%;
+  }
+  #ann span {
+    font-size: 16px;
+  }
+}
+@media (orientation: portrait) {
+  .left.e0,
+  .right.e0 {
+    top: 66%;
+  }
+  .left.e1,
+  .right.e1 {
+    bottom: auto;
+    top: 18%;
+  }
+}
+
+.stick i {
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font:
+    700 22px "Averia Serif Libre",
+    Georgia,
+    serif;
+}
+.stick.w {
+  border-color: var(--ink);
+  background: rgba(23, 25, 27, 0.16);
+}
+.stick.w i {
+  border: 3px solid var(--ink);
+}
+.stick.w u {
+  border-bottom-color: var(--ink);
+}
+.bottom.in.e0,
+.top.in.e1 {
+  left: calc(var(--m) + var(--s));
+}
+.bottom.in.e1,
+.top.in.e0 {
+  right: calc(var(--m) + var(--s));
+}
+.left.in {
+  left: calc(var(--m) + var(--s));
+}
+.right.in {
+  right: calc(var(--m) + var(--s));
+}
+.pl.w,
+.sc .w {
+  background: #fff;
+  color: var(--ink);
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.pl.w kbd {
+  border-color: var(--ink);
+}
+.cols {
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+#card:has(#rules) {
+  max-width: 760px;
+}
+#fsn {
+  margin: 12px 0 0;
+  color: var(--red);
+}
+#count:not(.low) {
+  place-items: start center;
+  padding-top: 9vh;
+}
+#ann div {
+  opacity: 0.86;
+}
+#ann span {
+  background: rgba(23, 25, 27, 0.8);
+}
+#ui {
+  position: fixed;
+  inset: 0;
+  overflow-y: auto;
+  display: grid;
+  padding: 24px 16px;
+  justify-items: center;
+  align-items: center;
+}
+#card {
+  background: var(--paper);
+  width: 100%;
+  max-width: 680px;
+  border-radius: 12px 34px 14px 28px;
+  padding: clamp(20px, 4vw, 38px);
+  outline: 0;
+}
+#card h1 {
+  font-size: clamp(34px, 6vw, 50px);
+}
+#card h2 {
+  font-size: clamp(27px, 4.4vw, 36px);
+}
+#card h3 {
+  font-size: 20px;
+  margin: 22px 0 8px;
+}
+.when {
+  color: var(--soft);
+  font-size: 16px;
+  margin: 0 0 4px;
+}
+
+/* Main button and quiet buttons, with hand-drawn looking corners */
+.go {
+  background: var(--red);
+  color: #fff;
+  border: 0;
+  border-radius: 14px 225px 16px 255px/255px 16px 225px 14px;
+  padding: 12px 30px;
+  min-height: 50px;
+  font-weight: 700;
+  font-size: 18px;
+}
+.quiet {
+  background: transparent;
+  border: 2px solid var(--ink);
+  border-radius: 225px 14px 255px 16px/16px 255px 14px 225px;
+  padding: 10px 20px;
+  min-height: 48px;
+  text-align: left;
+}
+@media (hover: hover) {
+  .go:hover {
+    background: #8d1912;
+  }
+  .quiet:hover {
+    background: var(--ink);
+    color: var(--paper);
+  }
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 20px;
+}
+kbd {
+  font: inherit;
+  font-weight: 700;
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+  padding: 0 8px;
+  margin-right: 4px;
+}
+a {
+  color: var(--red);
+}
+
+/* For visitors who asked for less motion */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}
+</style>
+</head>
+<body>
+
+<!-- The game: map, pause button, joysticks, countdown, announcements, pause menu -->
+<div id="stage">
+  <canvas id="cv" tabindex="-1" aria-label="Game map"></canvas>
+  <button id="pz" aria-label="Pause"></button>
+  <div id="ctl"></div>
+  <div id="count" aria-hidden="true"></div>
+  <div id="ann" role="status"></div>
+  <div id="menu" hidden>
+    <div>
+      <button class="go" id="go">Go on</button>
+      <button class="quiet" id="re">Start Over</button>
+      <button class="quiet" id="sw">Switch sides</button>
+      <button class="quiet fsb">Full screen</button>
+      <button class="quiet" id="snd">Sound: on</button>
+      <button class="quiet" id="mm">Back to Main Menu</button>
+      Credits: Felix and Luis
+    </div>
+  </div>
+</div>
+
+<!-- Panel for the main menu, the result and "Historical context" -->
+<div id="ui">
+  <section id="card" tabindex="-1">
+    <h1>Cat and mouse on the Chishui</h1>
+    <p>Loading…</p>
+  </section>
+</div>
+
+<!-- KAPLAY, a ready-made game library, loaded from the separate file kaplay.js -->
+<script src="kaplay.js"></script>
+
+<script>
+/*
+  THE PROJECT'S OWN CODE
+  Many names are short. These come up everywhere:
+    S   state of the current game        u, v    position on the map (across / along the river)
+    O   settings                         x, y    position in the picture
+    k   KAPLAY                           dt      seconds since the last frame
+    g   canvas that is being painted on  r()     random number (in the painting functions)
+    Red = Red Army, blue = KMT (Kuomintang, the government army under Chiang Kai-shek)
+  The outer { } keep these names separate from those of other scripts.
+*/
+{
+  /* ==================================================================
+     1. HELPERS
+     Small tools that everything else uses.
+     ================================================================== */
+
+  /** $ finds an element by its id. TAU is a full circle in radians. INK and RED are the two main colours. */
+  const $ = (i) => document.getElementById(i),
+    TAU = Math.PI * 2,
+    INK = '#17191b',
+    RED = '#b0231b';
+
+  /** True if the visitor asked their system for less motion. Turns off screen shake. */
+  const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+
+  /**
+   * Random numbers from a fixed seed, so the paintings look the same every time.
+   * @param {number} a seed
+   * @returns {() => number} function that returns the next number from 0 to 1
+   */
+  const rng = (a) => () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+
+  /**
+   * Paints a picture with code and returns it as an image address (data URL). No image files are needed.
+   * @param {number} w width
+   * @param {number} h height
+   * @param {(g: CanvasRenderingContext2D) => void} f does the painting
+   * @param {number} [q] sharpness: real pixels per drawn pixel
+   */
+  const pic = (w, h, f, q = 1) => {
+    const c = document.createElement('canvas');
+    c.width = w * q;
+    c.height = h * q;
+    const g = c.getContext('2d');
+    g.scale(q, q);
+    g.lineCap = g.lineJoin = 'round';
+    f(g);
+    return c.toDataURL();
+  };
+
+  /** Draws a line through the points p = [[x, y], ...] with width w and colour c. */
+  const ln = (g, p, w, c) => {
+    g.strokeStyle = c;
+    g.lineWidth = w;
+    g.beginPath();
+    p.forEach((a, i) => (i ? g.lineTo(...a) : g.moveTo(...a)));
+    g.stroke();
+  };
+
+  /** Size of one picture of a soldier. */
+  const FW = 130,
+    FH = 120;
+
+  /**
+   * Paints one soldier with the feet at (60, 112).
+   * The figure is painted twice: first bigger and light as a halo, then the real one on top.
+   * @param {CanvasRenderingContext2D} g
+   * @param {number} i which of the six running steps, 0-5
+   * @param {boolean} hero true: with a scarf in the army's colour
+   * @param {string} col colour of the scarf
+   */
+  function soldier(g, i, hero, col = RED) {
+    const draw = (halo) => {
+      const C = halo ? '#e8e8e3' : INK,
+        e = halo ? 5 : 0;
+      const a = (i / 6) * TAU,
+        leg = (p) => {
+          const s = Math.sin(a + p * Math.PI),
+            l = Math.max(0, Math.cos(a + p * Math.PI)),
+            kx = 58 + s * 15,
+            ky = 86 - l * 7;
+          return [
+            [56, 64],
+            [kx, ky],
+            [kx + s * 12 - l * 13, Math.min(111, 112 - l * 22)],
+          ];
+        };
+      const by = Math.abs(Math.sin(a)) * -3;
+      ln(g, leg(1), 10 + e, halo ? C : '#33383c');
+      g.save();
+      g.translate(0, by);
+      g.fillStyle = C;
+      g.beginPath();
+      g.roundRect(34 - e / 2, 34 - e / 2, 15 + e, 27 + e, 5);
+      g.fill();
+      ln(
+        g,
+        [
+          [55, 64],
+          [64, 38],
+        ],
+        21 + e,
+        C,
+      );
+      ln(
+        g,
+        leg(0).map(([x, y]) => [x, y - by]),
+        10 + e,
+        C,
+      );
+      const s = Math.sin(a);
+      ln(
+        g,
+        [
+          [64, 40],
+          [66 + s * 12, 54],
+          [78 + s * 13, 48],
+        ],
+        8 + e,
+        C,
+      );
+      if (hero)
+        ln(
+          g,
+          [
+            [70, 31],
+            [48, 28 + s * 3],
+            [22, 33 - s * 6],
+          ],
+          8 + e * 0.6,
+          halo ? C : col,
+        );
+      g.fillStyle = halo ? C : '#d8cfbf';
+      g.beginPath();
+      g.arc(74, 21, 10 + e / 2, 0, 7);
+      g.fill();
+      g.fillStyle = C;
+      g.beginPath();
+      g.moveTo(50 - e / 2, 20 + e / 2);
+      g.quadraticCurveTo(74, -8 - e / 2, 100 + e / 2, 22 + e / 2);
+      g.quadraticCurveTo(74, 11, 50 - e / 2, 20 + e / 2);
+      g.fill();
+      g.restore();
+    };
+    draw(true);
+    draw(false);
+  }
+
+  /* ==================================================================
+     2. SOUND
+     Sound effects are calculated in the browser. Music comes from the files
+     in the music folder: see MUSIC below.
+     ================================================================== */
+
+  /** ac: the audio system   sound: is sound on?   rush: volume control of the river */
+  let ac = null,
+    sound = true,
+    rush = null;
+
+  /** Starts the audio system and the river noise. Browsers only allow this after a click. */
+  const audio = () => {
+    try {
+      ac ??= new AudioContext();
+      ac.resume();
+      if (!rush) {
+        const n = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate),
+          d = n.getChannelData(0);
+        let v = 0;
+        for (let i = 0; i < d.length; i++) {
+          v = v * 0.97 + (Math.random() * 2 - 1) * 0.03;
+          d[i] = v * 6 * Math.min(1, i / 4000, (d.length - i) / 4000);
+        }
+        const s = ac.createBufferSource();
+        s.buffer = n;
+        s.loop = true;
+        rush = ac.createGain();
+        rush.gain.value = 0;
+        s.connect(rush).connect(ac.destination);
+        s.start();
+      }
+    } catch (e) {}
+  };
+
+  /** Fades the river noise in or out. */
+  const river_ = (on) => {
+    if (rush) rush.gain.setTargetAtTime(on && sound ? 0.09 : 0, ac.currentTime, 0.4);
+  };
+
+  /** Plays a note that slides from pitch f0 to f1 (in Hz) in t seconds. */
+  const tone = (f0, f1, t, vol = 0.12, type = 'triangle') => {
+    if (!ac || !sound) return;
+    const o = ac.createOscillator(),
+      g = ac.createGain(),
+      n = ac.currentTime;
+    o.type = type;
+    o.frequency.setValueAtTime(f0, n);
+    o.frequency.exponentialRampToValueAtTime(f1, n + t);
+    g.gain.setValueAtTime(vol, n);
+    g.gain.exponentialRampToValueAtTime(0.001, n + t);
+    o.connect(g).connect(ac.destination);
+    o.start();
+    o.stop(n + t);
+  };
+
+  /** Plays a dull thud: noise that fades out, with everything above f Hz removed. */
+  const boom = (t = 0.35, vol = 0.3, f = 700) => {
+    if (!ac || !sound) return;
+    const b = ac.createBuffer(1, ac.sampleRate * t, ac.sampleRate),
+      d = b.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 2;
+    const s = ac.createBufferSource(),
+      q = ac.createBiquadFilter(),
+      g = ac.createGain();
+    s.buffer = b;
+    q.type = 'lowpass';
+    q.frequency.value = f;
+    g.gain.value = vol;
+    s.connect(q).connect(g).connect(ac.destination);
+    s.start();
+  };
+
+  /* ----- Music -----
+     To add a song: put name.ogg and name.mp3 into the music folder, then write 'name' next to
+     the screen below. '' = no music on that screen.
+     Browsers only play sound after the first click, so music on the main menu starts with that click.
+     The files are played as they are, so a short song simply starts again from the beginning. */
+  const MUSIC = {
+    menu: '',
+    countdown: '', // the 3 seconds before a game
+    game: 'reach-for-the-summit', // starts when the countdown ends
+    result: '',
+  };
+  /** Volume of the music, from 0 to 1. Lower it if the music covers the sound effects. */
+  const VOL = 0.5;
+
+  /** The song playing now: { name, el: its <audio> element }, or null. screenNow: the screen shown. */
+  let song = null,
+    screenNow = '';
+
+  /** Changes the volume of an <audio> element to `to` in ms milliseconds, then calls then(). */
+  const fade = (el, to, ms, then) => {
+    clearInterval(el.fading);
+    const from = el.volume,
+      t0 = Date.now();
+    el.fading = setInterval(() => {
+      const k = Math.min(1, (Date.now() - t0) / ms);
+      el.volume = from + (to - from) * k;
+      if (k === 1) {
+        clearInterval(el.fading);
+        then?.();
+      }
+    }, 30);
+  };
+
+  /** Turns the music off or on with the Sound button. */
+  const musicGain = () => {
+    if (song) song.el.muted = !sound;
+  };
+
+  /** Starts the current song, if it is not paused with the game. Browsers refuse until the first click. */
+  const musicGo = () => {
+    if (!song || paused) return;
+    const el = song.el;
+    el.play().then(
+      () => fade(el, VOL, 300),
+      () => {},
+    );
+  };
+  // so the music that the browser refused starts with the first click or key press
+  for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => song?.el.paused && musicGo());
+
+  /** Plays the music of a screen (a key of MUSIC). again: start from the beginning even if it is already playing. */
+  const music = (screen, again = false) => {
+    screenNow = screen;
+    const name = MUSIC[screen] || '';
+    if (song && song.name === name && !again) return;
+    try {
+      // fade out the old song, then stop it
+      if (song) {
+        const old = song.el;
+        fade(old, 0, 600, () => old.pause());
+        song = null;
+      }
+      if (!name) return;
+      const el = new Audio();
+      el.src = 'music/' + name + (el.canPlayType('audio/ogg; codecs=vorbis') ? '.ogg' : '.mp3');
+      el.loop = true;
+      el.volume = 0;
+      song = { name, el };
+      musicGain();
+      musicGo();
+    } catch (e) {}
+  };
+
+  /** Pauses (p = true) or continues (p = false) the current song. */
+  const musicPause = (p) => {
+    if (!song) return;
+    const el = song.el;
+    if (p) fade(el, 0, 200, () => paused && el.pause());
+    else musicGo();
+  };
+
+  /* ==================================================================
+     3. RULES OF THE GAME
+     No graphics in here: these functions only change numbers. That made it
+     possible to let the computer play many test games to balance the speeds.
+     ================================================================== */
+
+  /**
+   * U x V is the size of the map. A position is always (u, v): u runs across the river, v along it.
+   * On an upright phone the map is turned by 90 degrees, but only when drawing, see XY().
+   * TIME is the length of a game in seconds, CROSS the number of crossings needed to win.
+   */
+  const U = 1000,
+    V = 620,
+    TIME = 100,
+    CROSS = 4;
+
+  /** The numbers that decide how hard the game is. Distances are in map units, times in seconds. */
+  const CFG = {
+    red: 108, // speed of the Red Army
+    blue: 111, // speed of the KMT armies
+    dash: 1.7, // sprint: this many times faster ...
+    dashT: 1, // ... for this long ...
+    dashCd: 7, // ... and available again after this time
+    closed: 9, // a crossing is closed for this long after the Red Army used it
+    catchR: 23, // the KMT catches the column at this distance
+    gap: 19, // distance between the groups of the column
+    start: 4, // groups at the start
+    stun: 1.6, // an army stands still for this long after a catch
+    safe: 1.8, // the column cannot be caught again for this long
+    bridge: 0.62, // the KMT is slowed to this share of its speed on a bridge
+  };
+
+  /** Where the middle of the river is at height v (its bends are two sine waves), and half its width. */
+  const riverAt = (v) => U * 0.5 + Math.sin(v / 118 + 0.6) * 62 + Math.sin(v / 53) * 13,
+    HALF = 34;
+
+  /** FERRY: v of the five crossings.   HILLS: [u, v, radius].   TOWNS: [u, v] of Zhaxi, Zunyi and Gulin. */
+  const FERRY = [62, 190, 318, 446, 566],
+    HILLS = [
+      [255, 118, 44],
+      [215, 372, 50],
+      [350, 520, 34],
+      [760, 128, 46],
+      [800, 410, 50],
+      [668, 300, 32],
+      [118, 250, 30],
+      [905, 262, 30],
+    ],
+    TOWNS = [
+      [92, 430],
+      [908, 440],
+      [150, 170],
+    ];
+
+  /** Which bank a point is on: 0 or 1. */
+  const side = (u, v) => (u < riverAt(v) ? 0 : 1);
+
+  /**
+   * Creates the state S of a new game. Everything the rules need to know is in this one object:
+   *   t      seconds left
+   *   red    the Red Army: position u/v, bank s, crossing it is on (on, -1 = none), direction du/dv,
+   *          groups n, crossings done (cross), protection (safe), sprint (dash, cd), path walked (trail)
+   *   blue   the two KMT armies; stun: seconds they still have to stand still
+   *   ferry  the crossings; shut: seconds until one opens again
+   *   town   the towns
+   *   goal   number of the town to reach next, -1 = cross the river next
+   *   over   null while playing, then { win, why }
+   *   ev     what happened in this step, for sounds and messages
+   *   wait   countdown before the start
+   */
+  function newRound(seed = 1) {
+    const mk = (u, v) => ({ u, v, s: side(u, v), on: -1, stun: 0, du: 0, dv: 0 });
+    const red = mk(870, 60),
+      blue = [mk(640, 560), mk(150, 60)];
+    return {
+      t: TIME,
+      red: { ...red, n: CFG.start, cross: 0, safe: 3, cd: 0, dash: 0, trail: [] },
+      blue,
+      ferry: FERRY.map((v) => ({ v, shut: 0, on: 0 })),
+      town: TOWNS.map(([u, v]) => ({ u, v, used: false })),
+      goal: -1,
+      over: null,
+      ev: [],
+      wait: 3,
+      seed,
+    };
+  }
+
+  /**
+   * Moves one army and stops it at hills, edges and the river. Only an open crossing leads over the river.
+   * @param {object} S state of the game
+   * @param {object} o the army
+   * @param {number} du direction across the river, -1 to 1
+   * @param {number} dv direction along the river, -1 to 1
+   * @param {number} sp speed
+   * @param {number} dt seconds since the last step
+   * @param {boolean} red is it the Red Army?
+   * @returns {number} number of the crossing if the army has just reached the other bank, otherwise -1 (or nothing if it stands still)
+   */
+  function walk(S, o, du, dv, sp, dt, red) {
+    const l = Math.hypot(du, dv);
+    if (l < 0.12) {
+      o.du = o.dv = 0;
+      return;
+    }
+    // a joystick can be pushed only halfway: keep that, but never faster than 1
+    const m = Math.min(1, l) / l;
+    o.du = du * m;
+    o.dv = dv * m;
+    // slower on a bridge
+    if (o.on >= 0) sp *= red ? 0.92 : CFG.bridge;
+    let u = o.u + o.du * sp * dt,
+      v = o.v + o.dv * sp * dt;
+    // hills: push the army out and let it slide round instead of sticking
+    for (const [x, y, r] of HILLS) {
+      const d = Math.hypot(u - x, v - y),
+        R = r + 13;
+      if (d < R) {
+        const k = R / (d || 1);
+        let nu = x + (u - x) * k,
+          nv = y + (v - y) * k; // slide round instead of sticking
+        const tx = -(v - y) / (d || 1),
+          ty = (u - x) / (d || 1),
+          s = o.du * tx + o.dv * ty >= 0 ? 1 : -1;
+        nu += tx * s * sp * dt * 0.6;
+        nv += ty * s * sp * dt * 0.6;
+        u = nu;
+        v = nv;
+      }
+    }
+    // stay on the map
+    u = Math.min(U - 18, Math.max(18, u));
+    v = Math.min(V - 18, Math.max(22, v));
+    // on a bridge: stay on it until one of the banks is reached
+    if (o.on >= 0) {
+      const f = S.ferry[o.on],
+        c = riverAt(v);
+      v = Math.min(f.v + 15, Math.max(f.v - 15, v));
+      if (Math.abs(u - c) > HALF + 3) {
+        const ns = u < c ? 0 : 1,
+          was = o.s,
+          i = o.on;
+        o.on = -1;
+        if (ns !== was) {
+          o.s = ns;
+          o.last = i;
+          o.u = u;
+          o.v = v;
+          return i;
+        }
+      }
+    } else {
+      // on land: at the water, look for an open crossing. The Red Army must visit the town first
+      const c = riverAt(v),
+        into = o.s ? u < c + HALF : u > c - HALF;
+      if (into) {
+        const i = red && S.goal >= 0 ? -1 : S.ferry.findIndex((f) => Math.abs(f.v - v) < 21 && f.shut <= 0);
+        if (i >= 0) o.on = i;
+        else u = o.s ? c + HALF : c - HALF;
+      }
+    }
+    o.u = u;
+    o.v = v;
+    return -1;
+  }
+
+  /**
+   * One step of the game: move everyone, then check crossings, towns, catches and the clock.
+   * @param {object} S state of the game
+   * @param {object} I the wishes of the players: { r: {u, v, act}, b: [{u, v}, {u, v}] }, act = sprint
+   * @param {number} dt seconds since the last step
+   */
+  function step(S, I, dt) {
+    S.ev.length = 0;
+    if (S.over) return;
+    if (S.wait > 0) {
+      S.wait -= dt;
+      return;
+    }
+    S.t -= dt;
+    const R = S.red;
+    R.safe -= dt;
+    R.cd -= dt;
+    R.dash -= dt;
+    for (const f of S.ferry) f.shut -= dt;
+    // sprint
+    if (I.r.act && R.cd <= 0) {
+      R.dash = CFG.dashT;
+      R.cd = CFG.dashCd;
+      S.ev.push(['dash']);
+    }
+    // move the Red Army and remember its path for the groups behind it
+    const i = walk(S, R, I.r.u, I.r.v, CFG.red * (R.dash > 0 ? CFG.dash : 1), dt, true);
+    const L = R.trail[R.trail.length - 1];
+    if (!L || Math.hypot(R.u - L[0], R.v - L[1]) > 3) R.trail.push([R.u, R.v]);
+    if (R.trail.length > 90) R.trail.shift();
+    // the other bank is reached: close this crossing, and set the next town as the goal
+    if (i >= 0) {
+      R.cross++;
+      S.ferry[i].shut = CFG.closed;
+      S.ev.push(['cross', R.cross, i]);
+      if (R.cross >= CROSS) {
+        S.over = { win: true, why: 'across' };
+        S.ev.push(['over']);
+        return;
+      }
+      S.goal = R.cross - 1;
+    }
+    // a town is reached. In Zunyi (1), volunteers join
+    const w = S.town[S.goal];
+    if (w && Math.hypot(R.u - w.u, R.v - w.v) < 36) {
+      w.used = true;
+      if (S.goal === 1) R.n = Math.min(6, R.n + 1);
+      S.ev.push(['town', S.goal]);
+      S.goal = -1;
+    }
+    // move the KMT armies
+    S.blue.forEach((b, j) => {
+      b.stun -= dt;
+      if (b.stun <= 0) walk(S, b, I.b[j].u, I.b[j].v, CFG.blue, dt, false);
+      else b.du = b.dv = 0;
+    });
+    // does a KMT army touch any group of the column?
+    if (R.safe <= 0)
+      for (const b of S.blue) {
+        if (b.stun > 0) continue;
+        const T = tail(S);
+        if (T.some(([u, v], k) => Math.hypot(b.u - u, b.v - v) < CFG.catchR - (k ? 5 : 0))) {
+          R.n--;
+          R.safe = CFG.safe;
+          b.stun = CFG.stun;
+          S.ev.push(['caught', b.u, b.v]);
+          if (R.n <= 0) {
+            S.over = { win: false, why: 'caught' };
+            S.ev.push(['over']);
+            return;
+          }
+          break;
+        }
+      }
+    // time is up
+    if (S.t <= 0) {
+      S.t = 0;
+      S.over = { win: false, why: 'time' };
+      S.ev.push(['over']);
+    }
+  }
+
+  /** Positions of all groups of the column. The groups follow the path the first one has walked. */
+  const tail = (S) => {
+    const R = S.red,
+      o = [[R.u, R.v]],
+      T = R.trail;
+    for (let k = 1; k < R.n; k++) {
+      const p = T[T.length - 1 - Math.round((k * CFG.gap) / 3.4)];
+      if (p) o.push(p);
+    }
+    return o;
+  };
+
+  /** Points of the Red Army: 2 for each crossing, and 1 for each group that is left after an escape. */
+  const score = (S) => S.red.cross * 2 + (S.over?.win ? S.red.n : 0);
+
+  /* ==================================================================
+     4. COMPUTER PLAYER
+     It gets no extra powers: it only chooses a direction, like a person
+     with a joystick, and has to obey the same rules.
+     ================================================================== */
+
+  /** The point next to crossing f on bank s. */
+  const bank = (f, s) => [riverAt(f.v) + (s ? 1 : -1) * (HALF + 16), f.v];
+
+  /** Distance between (a, b) and (c, d). */
+  const D = (a, b, c, d) => Math.hypot(a - c, b - d);
+
+  /**
+   * Finds the way to a point. If it is on the other bank, the best open crossing is chosen.
+   * @param {object} S state of the game
+   * @param {object} o the army that wants to get there
+   * @param {number} tu target u
+   * @param {number} tv target v
+   * @param {number} ts bank of the target
+   * @returns {number[]} [u, v, length of the way]: walk towards (u, v) next
+   */
+  function route(S, o, tu, tv, ts) {
+    if (o.on >= 0) {
+      return [riverAt(o.v) + (ts ? 1 : -1) * (HALF + 30), S.ferry[o.on].v, D(o.u, o.v, tu, tv)];
+    }
+    if (o.s === ts) return [tu, tv, D(o.u, o.v, tu, tv)];
+    let best = null;
+    for (const f of S.ferry) {
+      if (f.shut > 0.6) continue;
+      const a = bank(f, o.s),
+        d = D(o.u, o.v, ...a) + 100 + D(...bank(f, ts), tu, tv);
+      if (!best || d < best[2]) best = [...a, d, f];
+    }
+    if (!best) return [tu, tv, 900];
+    const f = best[3];
+    return Math.abs(o.v - f.v) < 17 && Math.abs(o.u - riverAt(o.v)) < HALF + 26
+      ? [riverAt(f.v) + (ts ? 1 : -1) * (HALF + 30), f.v, best[2]]
+      : best;
+  }
+
+  /** Direction from army o to a target, bent sideways if a hill is in the way. */
+  const dodge = (o, tu, tv) => {
+    let du = tu - o.u,
+      dv = tv - o.v;
+    const l = Math.hypot(du, dv) || 1;
+    du /= l;
+    dv /= l;
+    for (const [x, y, r] of HILLS) {
+      const ax = x - o.u,
+        ay = y - o.v,
+        p = ax * du + ay * dv,
+        c = du * ay - dv * ax;
+      if (p > 0 && p < Math.min(l, r + 75) && Math.abs(c) < r + 20) {
+        const s = c > 0 ? 1 : -1,
+          k = 1.4 * (1 - Math.abs(c) / (r + 20)) + 0.3,
+          nu = du + dv * s * k,
+          nv = dv - du * s * k,
+          q = Math.hypot(nu, nv) || 1;
+        return [nu / q, nv / q];
+      }
+    }
+    return [du, dv];
+  };
+
+  /**
+   * Computer as the Red Army. It gives each crossing a mark: good if the hunters arrive much later,
+   * bad if it is far away. It also runs away from hunters that come close.
+   * @param {object} S state of the game
+   * @param {object} M memory: the crossing chosen last time, so it doesn't change its mind all the time
+   */
+  function redAI(S, M) {
+    const R = S.red;
+    // distance to the closest hunter
+    const near = Math.min(...S.blue.map((b) => (b.stun > 0 ? 999 : D(b.u, b.v, R.u, R.v))));
+    // on a bridge: straight on to the other side
+    if (R.on >= 0) {
+      const [u, v] = [riverAt(R.v) + (R.s ? -1 : 1) * (HALF + 40), S.ferry[R.on].v];
+      return { u: Math.sign(u - R.u), v: (v - R.v) / 30, act: near < 110 && R.cd <= 0 };
+    }
+    let u, v;
+    // first to the town, or else to the best crossing
+    if (S.goal >= 0) {
+      const w = S.town[S.goal];
+      [u, v] = dodge(R, w.u, w.v);
+    } else {
+      let best = null;
+      for (const f of S.ferry) {
+        const a = bank(f, R.s),
+          t = Math.max(D(R.u, R.v, ...a) / CFG.red, f.shut);
+        let r = 9;
+        for (const b of S.blue) {
+          // how soon can this hunter be at either end of the crossing?
+          const q = Math.min(
+            D(b.u, b.v, ...a) / CFG.blue + (b.s === R.s ? 0 : 1.3),
+            D(b.u, b.v, ...bank(f, 1 - R.s)) / CFG.blue + (b.s === R.s ? 1.3 : 0),
+          );
+          r = Math.min(r, q - t);
+        }
+        const g = Math.min(r, 1.6) * 2.1 - t * 0.8 + (M.f === f ? 0.7 : 0);
+        if (!best || g > best[0]) best = [g, f, a];
+      }
+      M.f = best[1];
+      [u, v] = dodge(R, ...best[2]);
+      if (D(R.u, R.v, ...best[2]) < 20) {
+        u = R.s ? -1 : 1;
+        v = 0;
+        if (best[1].shut > 0) {
+          u = 0;
+        }
+      }
+    }
+    // keep away from hunters nearby
+    for (const b of S.blue) {
+      const d = D(b.u, b.v, R.u, R.v);
+      if (b.stun <= 0 && d < 150 && R.safe < 0.4) {
+        const k = ((150 - d) / 150) * 2;
+        u += ((R.u - b.u) / d) * k;
+        v += ((R.v - b.v) / d) * k;
+      }
+    }
+    const l = Math.hypot(u, v) || 1;
+    return { u: u / l, v: v / l, act: near < 95 && R.safe <= 0 };
+  }
+
+  /** Direction for hunter b. It aims at where the Red Army will be in lead seconds. */
+  function chase(S, b, lead) {
+    const R = S.red,
+      p = route(S, b, R.u + R.du * CFG.red * lead, R.v + R.dv * CFG.red * lead, R.on >= 0 ? 1 - R.s : R.s);
+    return b.on >= 0 ? [Math.sign(p[0] - b.u), (p[1] - b.v) / 30] : dodge(b, p[0], p[1]);
+  }
+
+  /**
+   * Computer as both KMT armies. The one with the shorter way hunts at full speed, the other follows slower.
+   * @param {object} S state of the game
+   * @param {object} M memory: which army is hunting (a), time until it thinks again (w)
+   * @param {number} dt seconds since the last step
+   * @param {number} skill 0 (weak) to 1 (strong)
+   */
+  function blueAI(S, M, dt, skill = 1) {
+    const R = S.red;
+    M.w = (M.w || 0) - dt;
+    M.a ??= 0;
+    const cost = (j) => {
+      const b = S.blue[j];
+      return route(S, b, R.u, R.v, R.s)[2] + (b.stun > 0 ? b.stun * 150 : 0);
+    };
+    if (M.w <= 0) {
+      M.w = 1.6 - skill;
+      if (cost(1 - M.a) + 60 < cost(M.a)) M.a = 1 - M.a;
+    }
+    return S.blue.map((b, j) => {
+      const lead = Math.min(0.8, D(b.u, b.v, R.u, R.v) / 400) * skill,
+        [u, v] = chase(S, b, lead),
+        k = j === M.a ? 0.82 + 0.18 * skill : 0.25 + 0.6 * skill;
+      return { u: u * k, v: v * k };
+    });
+  }
+
+  /* ==================================================================
+     5. TEXTS
+     Edit the text here.
+     ================================================================== */
+
+  /* ##################################################################
+     TO DO: WRITE YOUR HISTORICAL CONTEXT HERE
+     The button "Historical context" in the menu opens a page with this text.
+     Write between the two ` signs. Don't use the ` sign itself in your text.
+     While there is nothing, the page says "This page is still empty."
+
+     You can use ordinary HTML, for example:
+
+       <h3>The Long March</h3>
+       <p>Your text ...</p>
+       <ul>
+         <li>First point</li>
+         <li>Second point</li>
+       </ul>
+       <h3>Sources</h3>
+       <p><a href="https://...">Name of the source</a></p>
+
+     The title "Historical context" and the buttons Play and Menu are added by context() in section 8.
+     ################################################################## */
+  const CONTEXT = `
+       <p>In 1934, China is in a civil war. The government of the Kuomintang (KMT) under
+  Chiang Kai-shek wants to destroy the Communists and their Red Army.</p>
+
+<h3>Before the river</h3>
+<ul>
+  <li><b>April 1927:</b> In Shanghai, Chiang turns on his Communist allies. The civil war
+    begins, and the Communists later build a base in Jiangxi.</li>
+  <li><b>September 1933:</b> Chiang starts his fifth campaign to surround this base.</li>
+  <li><b>October 1934:</b> About 86,000 people break out. The Long March begins.</li>
+  <li><b>1 December 1934:</b> After crossing the Xiang River, only about 36,000 are left.</li>
+  <li><b>15–17 January 1935:</b> At the Zunyi Conference, the old leaders are blamed for the
+    losses. Mao Zedong gains influence over the army, but he is not yet its sole leader.</li>
+</ul>
+
+<h3>Four crossings of the Chishui</h3>
+<p>About 30,000 soldiers are now facing around 400,000.</p>
+<ul>
+  <li><b>29 January 1935, going west:</b> The army wants to go north over the Yangtze. It
+    loses a battle at Tucheng and escapes over the river.</li>
+  <li><b>18–21 February, going east:</b> It turns round and takes Zunyi again on
+    28 February.</li>
+  <li><b>16–17 March, going west:</b> It crosses near Maotai in plain sight, so that Chiang
+    expects it to go north.</li>
+  <li><b>21–22 March, going east:</b> It slips back over the river and marches south past
+    Guiyang.</li>
+</ul>
+
+<h3>After the river</h3>
+<ul>
+  <li><b>May 1935:</b> The army crosses the Jinsha, the upper Yangtze, and leaves its
+    hunters behind.</li>
+  <li><b>19 October 1935:</b> It reaches northern Shaanxi with about 8,000 people.</li>
+  <li><b>October 1936:</b> The other Red armies arrive too. The Long March is over.</li>
+</ul>
+  `;
+
+  const CONTEXT2 = `
+<p>The Chishui was not the biggest battle of the Long March. But if the army had been caught
+  there, China might look different today.</p>
+<ul>
+  <li><b>The people:</b> Mao Zedong, Zhou Enlai and Deng Xiaoping were all on this march. On
+    1 October 1949, Mao proclaimed the People’s Republic, and Zhou became its premier. From
+    December 1978, Deng opened the country’s economy.</li>
+  <li><b>The war with Japan:</b> On 12 December 1936, Chiang was kidnapped by his own general
+    in Xi’an and pushed into a truce with the Communists. Without a surviving Red Army, there
+    would have been little reason for it.</li>
+  
+</ul>
+  <h3><q>A retreat with terrible losses became a story of courage and victory.
+    It is still told that way in China today.</q></h3>
+<h3>Credits:</h3>
+<p>Felix and Luis<br>Music from Game Celste</p>
+
+  `;
+
+  /** Names of the towns, in the order of TOWNS. */
+  const TOWN = [
+    ['Zhaxi', '扎西'],
+    ['Zunyi', '遵义'],
+    ['Gulin', '古蔺'],
+  ];
+
+  /** Message after each of the four crossings. */
+  const CROSSED = [
+    '29 January: the first crossing, after a lost battle at Tucheng',
+    '18–21 February: the second crossing, back towards Zunyi',
+    '16–17 March: the third crossing at Maotai, in plain sight',
+    '21–22 March: the fourth crossing, quickly and in secret',
+  ];
+
+  const BLUE = '#1f4f9c'; // the KMT's colour. With three players the second army is white
+
+  /* ==================================================================
+     6. PAINTING THE GAME MAP AND STARTING KAPLAY
+     ================================================================== */
+
+  /** port: is the screen upright?   W x H: size of the picture   XY: turns a map position into a picture position */
+  const port = innerHeight > innerWidth,
+    W = port ? V : U,
+    H = port ? U : V,
+    XY = (u, v) => (port ? [v, u] : [u, v]);
+
+  /** KAPLAY: runs the game loop, loads sprites, draws, and fits the picture to the screen. */
+  const k = kaplay({
+    canvas: $('cv'),
+    width: W,
+    height: H,
+    letterbox: true,
+    global: false,
+    background: [211, 213, 210],
+    pixelDensity: Math.min(2, devicePixelRatio || 1),
+    debug: false,
+    loadingScreen: false,
+    focus: false,
+    texFilter: 'linear',
+  });
+
+  /** c3: colour for KAPLAY   v2: map position as a KAPLAY vector   FN, CN: fonts for Latin and Chinese text */
+  const c3 = (h) => k.Color.fromHex(h),
+    v2 = (u, v) => k.vec2(...XY(u, v)),
+    FN = '"Averia Serif Libre",Georgia,serif',
+    CN = '"Ma Shan Zheng","Noto Serif CJK SC","Songti SC",serif';
+
+  /** The six running steps side by side in one picture (a sprite sheet). */
+  const strip = (hero, col) =>
+    pic(FW * 6, FH, (g) => {
+      for (let i = 0; i < 6; i++) {
+        g.save();
+        g.translate(i * FW, 0);
+        soldier(g, i, hero, col);
+        g.restore();
+      }
+    });
+
+  /** Paints the whole river map once. After that it is just one picture. */
+  const board = () =>
+    pic(
+      W,
+      H,
+      (g) => {
+        const r = rng(12);
+        g.fillStyle = '#e8e8e3';
+        g.fillRect(0, 0, W, H);
+        // a soft grey ink stain
+        const wash = (x, y, a, b, o) => {
+          const q = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+          q.addColorStop(0, `rgba(23,25,27,${o})`);
+          q.addColorStop(1, 'rgba(23,25,27,0)');
+          g.save();
+          g.translate(x, y);
+          g.scale(a, b);
+          g.fillStyle = q;
+          g.beginPath();
+          g.arc(0, 0, 1, 0, 7);
+          g.fill();
+          g.restore();
+        };
+        for (let i = 0; i < 16; i++)
+          wash(r() * W, r() * H, 90 + r() * 170, 50 + r() * 90, 0.035 + r() * 0.05);
+        // paddies and grass
+        for (let i = 0; i < 230; i++) {
+          const u = r() * U,
+            v = r() * V;
+          if (Math.abs(u - riverAt(v)) < 70) continue;
+          const [x, y] = XY(u, v);
+          g.globalAlpha = 0.25;
+          ln(
+            g,
+            [
+              [x - 6, y],
+              [x - 8, y - 7],
+            ],
+            1.5,
+            INK,
+          );
+          ln(
+            g,
+            [
+              [x, y],
+              [x, y - 9],
+            ],
+            1.5,
+            INK,
+          );
+          ln(
+            g,
+            [
+              [x + 6, y],
+              [x + 9, y - 6],
+            ],
+            1.5,
+            INK,
+          );
+        }
+        g.globalAlpha = 1;
+        // river
+        const pts = (o) =>
+          Array.from({ length: 70 }, (_, i) => {
+            const v = -20 + (i * (V + 40)) / 69;
+            return XY(riverAt(v) + o, v);
+          });
+        ln(g, pts(0), HALF * 2 + 16, 'rgba(23,25,27,.13)');
+        ln(g, pts(0), HALF * 2, '#9fb1b8');
+        for (let i = 0; i < 190; i++) {
+          const v = r() * V,
+            o = (r() - 0.5) * HALF * 1.8,
+            l = 12 + r() * 34;
+          g.globalAlpha = 0.3 + r() * 0.5;
+          ln(
+            g,
+            [0, 0.5, 1].map((t) => XY(riverAt(v + t * l) + o, v + t * l)),
+            1 + r() * 2,
+            r() < 0.5 ? '#e4ecee' : '#4f636c',
+          );
+        }
+        g.globalAlpha = 0.8;
+        ln(g, pts(-HALF), 3, INK);
+        ln(g, pts(HALF), 3, INK);
+        g.globalAlpha = 1;
+        // mountains: the round base is what you bump into
+        for (const [u, v, R] of [...HILLS].sort((a, b) => XY(a[0], a[1])[1] - XY(b[0], b[1])[1])) {
+          const [x, y] = XY(u, v);
+          wash(x + R * 0.3, y + R * 0.55, R * 1.5, R * 0.6, 0.35);
+          for (const [dx, s, sh] of [
+            [-0.42, 0.8, 0.75],
+            [0.45, 0.7, 0.7],
+            [0, 1.12, 1],
+          ]) {
+            const cx = x + dx * R,
+              b = y + R * 0.72,
+              h = R * 1.75 * s,
+              w = R * 0.82 * s;
+            const q = g.createLinearGradient(0, b - h, 0, b);
+            q.addColorStop(0, '#4d5357');
+            q.addColorStop(1, '#cfd0cb');
+            g.fillStyle = q;
+            g.beginPath();
+            g.moveTo(cx - w, b);
+            g.quadraticCurveTo(cx - w * 0.45, b - h * 0.45, cx - w * 0.08, b - h);
+            g.quadraticCurveTo(cx + w * 0.3, b - h * 0.6, cx + w, b);
+            g.fill();
+            for (let i = 0; i < 9; i++) {
+              const t = 0.15 + r() * 0.6,
+                px = cx + (r() - 0.3) * w * t * 1.2;
+              g.globalAlpha = 0.35;
+              ln(
+                g,
+                [
+                  [px, b - h + h * t],
+                  [px + (r() - 0.3) * 9, b - h + h * t + 10 + r() * 14],
+                ],
+                1.5 + r() * 2.5,
+                INK,
+              );
+            }
+            g.globalAlpha = 0.9;
+            ln(
+              g,
+              [
+                [cx - w * 0.9, b - h * 0.1],
+                [cx - w * 0.4, b - h * 0.5],
+                [cx - w * 0.08, b - h],
+                [cx + w * 0.32, b - h * 0.6],
+                [cx + w * 0.6, b - h * 0.3],
+              ],
+              2.6,
+              INK,
+            );
+            g.globalAlpha = 1;
+          }
+        }
+        // towns
+        g.textAlign = 'center';
+        g.textBaseline = 'alphabetic';
+        TOWNS.forEach(([u, v], i) => {
+          const [x, y] = XY(u, v);
+          wash(x, y + 12, 52, 20, 0.3);
+          for (const [dx, dy, w] of [
+            [-17, -8, 24],
+            [17, -8, 24],
+            [0, 8, 32],
+          ]) {
+            g.fillStyle = '#dcdcd6';
+            g.fillRect(x + dx - w / 2, y + dy - 9, w, 15);
+            g.strokeStyle = INK;
+            g.lineWidth = 1.6;
+            g.strokeRect(x + dx - w / 2, y + dy - 9, w, 15);
+            g.fillStyle = INK;
+            g.beginPath();
+            g.moveTo(x + dx - w * 0.68, y + dy - 7);
+            g.quadraticCurveTo(x + dx - w * 0.4, y + dy - 12, x + dx - w * 0.34, y + dy - 19);
+            g.lineTo(x + dx + w * 0.34, y + dy - 19);
+            g.quadraticCurveTo(x + dx + w * 0.4, y + dy - 12, x + dx + w * 0.68, y + dy - 7);
+            g.fill();
+          }
+          g.lineWidth = 5;
+          g.strokeStyle = '#e8e8e3';
+          g.fillStyle = INK;
+          g.font = '700 19px ' + FN;
+          g.strokeText(TOWN[i][0], x, y + 38);
+          g.fillText(TOWN[i][0], x, y + 38);
+          g.font = '20px ' + CN;
+          g.strokeText(TOWN[i][1], x, y + 60);
+          g.fillText(TOWN[i][1], x, y + 60);
+        });
+        const [rx, ry] = XY(riverAt(254), 254);
+        // name of the river
+        g.save();
+        g.translate(rx, ry);
+        if (!port) g.rotate(Math.PI / 2 + 0.1);
+        g.fillStyle = '#2c3e46';
+        g.font = '24px ' + CN;
+        g.fillText('赤水河', 0, 8);
+        g.restore();
+      },
+      1.5,
+    );
+
+  // one sprite sheet for each army
+  k.loadSprite('red', strip(true, RED), { sliceX: 6 });
+  k.loadSprite('kmt', strip(true, '#4f86dd'), { sliceX: 6 });
+  k.loadSprite('white', strip(true, '#ffffff'), { sliceX: 6 });
+
+  /* ==================================================================
+     7. THE GAME ON SCREEN
+     Connects the rules (3), the players and the drawing.
+     ================================================================== */
+
+  /**
+   * S: state of the current game     mode: demo = behind the menu, play = a real game, auto = test game
+   * paused: is the game paused?      T: running time for animations
+   * cbs: is told about every event   MR, MB: memory of the computer players
+   * hold, hl: last decision of the computer as the Red Army, and how long it keeps it
+   */
+  let S = newRound(),
+    mode = 'demo',
+    paused = false,
+    T = 0,
+    cbs = null,
+    MR = {},
+    MB = {},
+    hold = null,
+    hl = 0;
+
+  /** fx: dust and splashes   bt: paths of the KMT armies, for their followers   held: keys being pressed */
+  const fx = [],
+    bt = [[], []],
+    held = {};
+
+  /** What the players are steering right now. red: the Red Army, h0 and h1: the two hunting armies. */
+  const IN = { red: { x: 0, y: 0, act: 0 }, h0: { x: 0, y: 0 }, h1: { x: 0, y: 0 } };
+
+  /** Turns a joystick or key direction on the screen into a direction on the map. */
+  const toUV = (i) => {
+    const l = Math.max(1, Math.hypot(i.x, i.y)),
+      a = i.act;
+    if (a) i.act = 0;
+    return port ? { u: i.y / l, v: i.x / l, act: a } : { u: i.x / l, v: i.y / l, act: a };
+  };
+
+  /** Adds n dust clouds of colour c at a map position. */
+  const puff = (u, v, n, c) => {
+    const [x, y] = XY(u, v);
+    for (let i = 0; i < n; i++)
+      fx.push({
+        x,
+        y,
+        vx: (Math.random() - 0.5) * 190,
+        vy: (Math.random() - 0.7) * 150,
+        r: 3 + Math.random() * 6,
+        a: 0,
+        m: 0.4 + Math.random() * 0.5,
+        c,
+      });
+  };
+
+  /** Collects the wishes of all armies, from people or from the computer, in the form step() needs. */
+  function inputs(dt) {
+    // the Red Army computer decides only every "re" seconds and with small mistakes (no), like a person
+    const aiR = (re, no) => {
+      hl -= dt;
+      if (hl <= 0 || !hold) {
+        hl = re;
+        hold = redAI(S, MR);
+        hold.u += (Math.random() - 0.5) * no;
+        hold.v += (Math.random() - 0.5) * no;
+        return hold;
+      }
+      return { ...hold, act: false };
+    };
+    if (mode === 'demo') return { r: aiR(0.2, 0.6), b: blueAI(S, MB, dt, 0.7) };
+    if (mode === 'auto') return { r: redAI(S, MR), b: blueAI(S, MB, dt, 0.1) };
+    const cpuR = O.n === 1 && O.side === 'blue',
+      cpuB = O.n === 1 && O.side === 'red';
+    // with two players, the computer leads the second KMT army
+    const ally = () => {
+      const b = S.blue[1],
+        q = D(b.u, b.v, S.red.u, S.red.v),
+        [u, v] = chase(S, b, O.hard ? Math.min(0.8, q / 400) : 0),
+        z = O.hard ? 0.95 : 0.6;
+      return { u: u * z, v: v * z };
+    };
+    return {
+      r: cpuR ? (O.hard ? aiR(0.25, 0.9) : aiR(0.5, 1.3)) : toUV(IN.red),
+      b: cpuB ? blueAI(S, MB, dt, O.hard ? 0.9 : 0.4) : [toUV(IN.h0), O.n === 2 ? ally() : toUV(IN.h1)],
+    };
+  }
+
+  /** isW: is KMT army j the white one (three players)?   mine: is army j steered by a person? */
+  const isW = (j) => O.n === 3 && j === 1,
+    mine = (j) => O.n === 3 || (O.n === 2 ? j === 0 : O.side === 'blue');
+
+  /** The only KAPLAY scene: the map, everything that moves on it, and the game loop. */
+  k.scene('map', () => {
+    k.add([k.sprite('board', { width: W, height: H }), k.pos(0, 0), k.z(-10)]);
+    k.add([
+      k.z(0),
+      {
+        draw() {
+          const R = S.red;
+          // crossings: planks, red dots if they can be used, or the seconds until they open again
+          S.ferry.forEach((f, i) => {
+            const c = riverAt(f.v),
+              open = f.shut <= 0,
+              can = open && S.goal < 0 && !S.over && S.wait <= 0;
+            for (let j = -3; j <= 3; j++) {
+              if (!open && Math.abs(j) < 2) continue;
+              k.drawRect({
+                pos: v2(c + j * 12, f.v),
+                width: port ? 30 : 10,
+                height: port ? 10 : 30,
+                anchor: 'center',
+                radius: 2,
+                color: c3(j % 2 ? '#8b8478' : '#a39b8c'),
+                outline: { width: 2, color: c3(INK) },
+              });
+            }
+            if (can)
+              for (const s of [-1, 1])
+                k.drawCircle({
+                  pos: v2(c + s * (HALF + 14), f.v),
+                  radius: 5 + Math.sin(T * 6) * 1.5,
+                  color: c3(RED),
+                });
+            if (!open) {
+              const p = v2(c, f.v);
+              k.drawCircle({
+                pos: p,
+                radius: 15,
+                color: c3('#e8e8e3'),
+                outline: { width: 2.5, color: c3(INK) },
+              });
+              k.drawText({
+                text: String(Math.ceil(f.shut)),
+                size: 19,
+                pos: p,
+                anchor: 'center',
+                color: c3(INK),
+              });
+            }
+          });
+          // red ring and arrow at the next town
+          if (S.goal >= 0 && !S.over) {
+            const w = S.town[S.goal],
+              p = v2(w.u, w.v);
+            k.drawCircle({
+              pos: p,
+              radius: 44 + Math.sin(T * 5) * 4,
+              fill: false,
+              outline: { width: 5, color: c3(RED) },
+            });
+            k.drawTriangle({
+              p1: k.vec2(p.x - 13, p.y - 72 + Math.sin(T * 5) * 5),
+              p2: k.vec2(p.x + 13, p.y - 72 + Math.sin(T * 5) * 5),
+              p3: k.vec2(p.x, p.y - 53 + Math.sin(T * 5) * 5),
+              color: c3(RED),
+            });
+          }
+          // figures, drawn from back to front
+          const L = [];
+          const put = (u, v, sp, mv, du, dv, sz, fl, o = 1) => {
+            const [x, y] = XY(u, v);
+            L.push({
+              x,
+              y,
+              sp,
+              sz,
+              fl,
+              o,
+              f: mv ? Math.floor(T * 11 + u * 0.05) % 6 : 1,
+              flip: (port ? dv : du) < 0,
+            });
+          };
+          const blink = R.safe > 0 && S.wait <= 0 && Math.floor(T * 10) % 2 ? 0.45 : 1;
+          tail(S).forEach(([u, v], i) =>
+            put(u, v, 'red', R.du || R.dv, R.fu || 0, R.fv || 0, i ? 0.37 : 0.46, !i, blink),
+          );
+          S.blue.forEach((b, j) => {
+            const q = bt[j];
+            put(
+              b.u,
+              b.v,
+              isW(j) ? 'white' : 'kmt',
+              b.du || b.dv,
+              b.fu || 0,
+              b.fv || 0,
+              0.46,
+              j + 2,
+              b.stun > 0 ? 0.45 : 1,
+            );
+            for (let n = 1; n < 4; n++) {
+              const p = q[q.length - 1 - n * 6];
+              if (p)
+                put(
+                  p[0],
+                  p[1],
+                  isW(j) ? 'white' : 'kmt',
+                  b.du || b.dv,
+                  b.fu || 0,
+                  b.fv || 0,
+                  0.37,
+                  0,
+                  b.stun > 0 ? 0.45 : 1,
+                );
+            }
+            if (mode !== 'demo' && mine(j)) {
+              const p = v2(b.u, b.v);
+              k.drawEllipse({
+                pos: k.vec2(p.x, p.y + 13),
+                radiusX: 25,
+                radiusY: 10,
+                color: c3(isW(j) ? '#ffffff' : '#4f86dd'),
+                opacity: isW(j) ? 0.85 : 0.5,
+                outline: { width: 3, color: c3(isW(j) ? INK : BLUE) },
+              });
+            }
+          });
+          if (mode !== 'demo') {
+            const p = v2(R.u, R.v);
+            k.drawEllipse({
+              pos: k.vec2(p.x, p.y + 13),
+              radiusX: 24,
+              radiusY: 9,
+              color: c3('#e2574b'),
+              opacity: R.cd <= 0 ? 0.6 : 0.2,
+            });
+          }
+          L.sort((a, b) => a.y - b.y);
+          for (const o of L) {
+            if (o.fl) {
+              const w = o.sp === 'white',
+                c = o.sp === 'red' ? RED : w ? '#ffffff' : BLUE,
+                d = o.flip ? 1 : -1;
+              k.drawLine({
+                p1: k.vec2(o.x + d * 7, o.y + 8),
+                p2: k.vec2(o.x + d * 9, o.y - 62),
+                width: 3.5,
+                color: c3(INK),
+                opacity: o.o,
+              });
+              k.drawTriangle({
+                p1: k.vec2(o.x + d * 9, o.y - 62),
+                p2: k.vec2(o.x + d * (37 + Math.sin(T * 7) * 3), o.y - 51),
+                p3: k.vec2(o.x + d * 9, o.y - 39),
+                color: c3(c),
+                opacity: o.o,
+                ...(w ? { outline: { width: 2.5, color: c3(INK) } } : {}),
+              });
+              if (o.fl > 1 && O.n === 1 && O.side === 'blue' && mode !== 'demo')
+                k.drawText({
+                  text: String(o.fl - 1),
+                  size: 15,
+                  pos: k.vec2(o.x + d * 17, o.y - 50),
+                  anchor: 'center',
+                  color: c3('#ffffff'),
+                  opacity: o.o,
+                });
+            }
+            k.drawSprite({
+              sprite: o.sp,
+              frame: o.f,
+              pos: k.vec2(o.x, o.y + 16),
+              anchor: k.vec2(-0.08, 0.87),
+              width: FW * o.sz,
+              height: FH * o.sz,
+              flipX: o.flip,
+              opacity: o.o,
+            });
+          }
+          // dust and splashes
+          for (const f of fx)
+            k.drawCircle({
+              pos: k.vec2(f.x, f.y),
+              radius: f.r * (1 - (f.a / f.m) * 0.5),
+              color: c3(f.c),
+              opacity: Math.max(0, 1 - f.a / f.m),
+            });
+        },
+      },
+    ]);
+    // the game loop: KAPLAY calls this for every frame
+    k.onUpdate(() => {
+      if (paused) return;
+      const dt = Math.min(0.04, k.dt());
+      T += dt;
+      // one step of the rules. Behind the menu, a new game starts by itself
+      if (S.over) {
+        if (mode === 'demo' && (S.end = (S.end || 0) + dt) > 2) {
+          S = newRound();
+          MR = {};
+          MB = {};
+          bt[0].length = bt[1].length = 0;
+        }
+      } else step(S, inputs(dt), dt);
+      // remember which way everyone was facing
+      for (const o of [S.red, ...S.blue])
+        if (o.du || o.dv) {
+          o.fu = o.du;
+          o.fv = o.dv;
+        }
+      // remember the paths of the KMT armies
+      S.blue.forEach((b, j) => {
+        const q = bt[j],
+          l = q.at(-1);
+        if (!l || Math.hypot(l[0] - b.u, l[1] - b.v) > 3) q.push([b.u, b.v]);
+        if (q.length > 40) q.shift();
+      });
+      if (S.red.dash > 0 && Math.random() < 0.5) puff(S.red.u, S.red.v, 1, '#a39b8c');
+      // react to what happened
+      for (const e of S.ev) {
+        if (e[0] === 'caught') puff(e[1], e[2], 18, '#17191b');
+        if (e[0] === 'cross') puff(S.red.u, S.red.v, 14, '#e4ecee');
+        if (e[0] === 'town') puff(S.red.u, S.red.v, 14, '#f3b34a');
+        if (e[0] === 'caught' && !calm && mode !== 'demo') k.shake(6);
+        if (mode !== 'demo') cbs?.(e);
+      }
+      S.ev.length = 0;
+      // move the dust and remove old clouds
+      for (let i = fx.length - 1; i >= 0; i--) {
+        const f = fx[i];
+        f.a += dt;
+        f.x += f.vx * dt;
+        f.y += f.vy * dt;
+        if (f.a > f.m) fx.splice(i, 1);
+      }
+      if (mode !== 'demo') hudUp();
+    });
+  });
+
+  /* ==================================================================
+     8. SETTINGS, MENUS AND MESSAGES
+     ================================================================== */
+
+  /** KEY: name under which the browser saves the settings   ui, card: the panel for menus and texts */
+  const KEY = 'chishui-v3',
+    ui = $('ui'),
+    card = $('card');
+
+  /**
+   * Settings, kept between visits:
+   *   n      number of players              side   what a single player plays
+   *   hard   level of the computer          touch  buttons on the map
+   *   pos    where the buttons are          rp     which player is the Red Army (0-2)
+   *   best   best scores of a single player
+   * wins counts the wins of each player since the last change of settings.
+   */
+  let O = {
+      n: 1,
+      side: 'red',
+      hard: false,
+      touch: matchMedia('(pointer:coarse)').matches,
+      pos: port ? 'ends' : 'sides',
+      rp: 0,
+      best: { red: 0, blue: 0 },
+    },
+    wins = [0, 0, 0];
+  try {
+    O = { ...O, ...JSON.parse(localStorage.getItem(KEY) || '{}') };
+  } catch (e) {}
+
+  /** Saves the settings. If the browser forbids it, the game works without. */
+  const store = () => {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(O));
+    } catch (e) {}
+  };
+
+  /** Connects a button with a function, if the button is there. */
+  const on = (id, f) => {
+    const b = $(id);
+    if (b) b.onclick = f;
+  };
+
+  /** Full screen is only offered on computers. */
+  const FS = matchMedia('(hover:hover) and (pointer:fine)').matches,
+    fsText = () => (document.fullscreenElement ? 'Exit full screen' : 'Full screen');
+
+  /** Switches full screen on or off, and explains what to do if the browser blocks it. */
+  function full() {
+    const no = () => {
+      const t = 'Full screen is blocked here. Open the game file in your browser, or press F11.';
+      if (ui.hidden) note(t);
+      else {
+        let p = $('fsn');
+        if (!p) {
+          p = document.createElement('p');
+          p.id = 'fsn';
+          p.setAttribute('role', 'status');
+          card.querySelector('.row')?.after(p);
+        }
+        p.textContent = t;
+      }
+    };
+    try {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else {
+        const q = document.documentElement.requestFullscreen?.();
+        q ? q.catch(no) : no();
+      }
+    } catch (e) {
+      no();
+    }
+  }
+
+  /** Marks the page as "game running", which makes the pause button clickable. */
+  const live = (l) => document.body.classList.toggle('live', l);
+
+  /** Shows a menu or text page on the panel. h is its HTML. */
+  const show = (h) => {
+    live(false);
+    river_(false);
+    $('ctl').innerHTML = '';
+    $('count').textContent = '';
+    hush();
+    cd = '';
+    ui.hidden = false;
+    card.innerHTML = h;
+    ui.scrollTop = 0;
+    card.focus({ preventScroll: true });
+  };
+
+  /** Sets up a new game and clears all inputs. */
+  const reset = () => {
+    S = newRound();
+    MR = {};
+    MB = {};
+    hold = null;
+    bt[0].length = bt[1].length = 0;
+    for (const i of Object.values(IN)) {
+      i.x = i.y = 0;
+      if ('act' in i) i.act = 0;
+    }
+    for (const q in held) held[q] = 0;
+  };
+
+  /** Lets the computer play against itself behind the menu. */
+  const demo = () => {
+    mode = 'demo';
+    paused = false;
+    reset();
+  };
+
+  /** Announcements: messages that wait (q) and the timer of the current one (qt). */
+  let q = [],
+    qt = 0;
+
+  /**
+   * Announces something in big letters.
+   * @param {string} t the big text
+   * @param {string} [sub] the small text below
+   * @param {object} [o] now: don't wait for other messages   red: red box   ms: how long it stays
+   */
+  const say = (t, sub = '', o = {}) => {
+    if (o.now) {
+      q = [];
+      clearTimeout(qt);
+      qt = 0;
+    }
+    q.push([t, sub, o]);
+    if (!qt) nextSay();
+  };
+
+  /** Shows the next message. Two people facing each other each get a copy. */
+  const nextSay = () => {
+    const box = $('ann'),
+      n = q.shift();
+    if (!n) {
+      box.innerHTML = '';
+      qt = 0;
+      return;
+    }
+    const h = `<b>${n[0]}</b>${n[1] ? `<span>${n[1]}</span>` : ''}`;
+    box.innerHTML =
+      `<div class="${n[2].red ? 'red' : ''}">${h}</div>` +
+      (facing() ? `<div class="flip ${n[2].red ? 'red' : ''}" aria-hidden="true">${h}</div>` : '');
+    qt = setTimeout(nextSay, n[2].ms || 2600);
+  };
+
+  /** hush: removes all messages   facing: do players sit face to face?   note: short message */
+  const hush = () => {
+      q = [];
+      clearTimeout(qt);
+      qt = 0;
+      $('ann').innerHTML = '';
+    },
+    facing = () => O.touch && O.n > 1 && O.pos === 'ends',
+    note = (t) => say(t);
+
+  /** told: which messages of this game were already shown   cd: number shown in the countdown */
+  let told = {},
+    cd = '';
+
+  /** Runs in every frame: the countdowns, "Cross the river!" and "Half time". */
+  function hudUp() {
+    const L = Math.ceil(S.t),
+      w = S.wait > 0 ? String(Math.ceil(S.wait)) : L <= 10 && !S.over ? String(L) : '';
+    if (w !== cd) {
+      cd = w;
+      const c = $('count');
+      c.className = S.wait > 0 ? '' : 'low';
+      c.innerHTML = w ? `<span>${w}</span>` : '';
+      if (w) tone(S.wait > 0 ? 330 : 520, S.wait > 0 ? 330 : 520, 0.12, 0.09);
+    }
+    if (S.wait <= 0 && !told.go) {
+      told.go = 1;
+      $('pz').classList.remove('hint');
+      music('game', true);
+      say('Cross the river!', 'Four crossings in ' + TIME + ' seconds', { ms: 2200 });
+    }
+    if (S.t <= TIME / 2 && !told.half) {
+      told.half = 1;
+      tone(440, 440, 0.3);
+      say('Half time', Math.round(TIME / 2) + ' seconds left');
+    }
+  }
+
+  /** Switches sides. With several players, the role of the Red Army moves on to the next player. */
+  const swap = () => {
+    if (O.n > 1) O.rp = (O.rp + 1) % O.n;
+    else O.side = O.side === 'red' ? 'blue' : 'red';
+    store();
+  };
+
+  /** HTML of one row of settings. l: label   o: [text, value] of each button   key: which setting it changes */
+  const seg = (l, o, key) =>
+    `<div class="seg" role="group" aria-label="${l}" data-g="${key}"><span>${l}</span>${o.map(([t, v]) => `<button data-k="${key}" data-v="${v}">${t}</button>`).join('')}</div>`;
+
+  /** HTML that explains one key. */
+  const kb = (a, t) => `<p><kbd>${a}</kbd> ${t}</p>`;
+
+  /** Who steers what: entry p is the list of armies ('red', 'h0', 'h1') of player p. */
+  const roles = () =>
+    O.n === 1
+      ? [O.side === 'red' ? ['red'] : ['h0', 'h1']]
+      : O.n === 2
+        ? O.rp
+          ? [['h0'], ['red']]
+          : [['red'], ['h0']]
+        : [0, 1, 2].map((p) => (p === O.rp ? ['red'] : p === (O.rp + 1) % 3 ? ['h0'] : ['h1']));
+
+  /** HTML that explains to each player what to do and which keys to use. */
+  function rules() {
+    const T = O.touch,
+      one = O.n === 1;
+    return `<div class="cols">${roles()
+      .map((q, p) => {
+        const K = KEYS[p],
+          w = q[0] === 'h1',
+          name = one ? 'You play: ' : `Player ${p + 1}: `;
+        if (q[0] === 'red')
+          return `<div class="pl" style="--c:${RED}"><h3>${name}Red Army</h3>
+            <p>Cross the river four times in ${TIME} seconds. After each crossing, reach the marked town before you cross back.</p>${T ? '<p>One joystick, and a button to sprint.</p>' : one ? kb('WASD</kbd> or <kbd>Arrows', 'move') + kb('Space', 'sprint') : kb(K.name, 'move') + kb(K.dn, 'sprint')}</div>`;
+        return `<div class="pl${w ? ' w' : ''}" style="--c:${BLUE}"><h3>${name}${q.length === 2 || O.n === 2 ? 'KMT' : w ? 'KMT, white army' : 'KMT, blue army'}</h3>
+          <p>${q.length === 2 ? 'Lead two armies at once and catch the column.' : O.n === 2 ? 'Catch the column. The computer leads your second army.' : 'Work with the other army and catch the column.'} Each catch costs it one of its four groups.</p>${T ? `<p>${q.length === 2 ? 'Two joysticks. The numbers match the flags.' : 'One joystick in your colour.'}</p>` : one ? kb('Arrows', 'army 1') + kb('IJKL</kbd> or <kbd>WASD', 'army 2') : kb(K.name, 'move')}</div>`;
+      })
+      .join('')}</div>`;
+  }
+
+  /** After switching sides, everyone keeps their keys and seat: this says who is the Red Army now. */
+  const note2 = () => {
+    if (O.n > 1) note(`Player ${O.rp + 1} is now the Red Army`);
+  };
+
+  /** The main menu. */
+  function title() {
+    demo();
+    music('menu');
+    show(`<p class="when">Project by Felix and Luis</p>
+      <h1>Cat and mouse on the Chishui</h1>
+      <p>30,000 people are being hunted by 400,000. To get away, the Red Army crosses the same river four times.</p>
+ ${seg(
+   'Players',
+   [
+     ['1', 1],
+     ['2', 2],
+     ['3', 3],
+   ],
+   'n',
+ )}${seg(
+   'Computer',
+   [
+     ['Easy', false],
+     ['Hard', true],
+   ],
+   'hard',
+ )}${seg(
+   'Buttons on the map',
+   [
+     ['Off', false],
+     ['On', true],
+   ],
+   'touch',
+ )}${seg(
+   'Place them',
+   [
+     ['Top and bottom', 'ends'],
+     ['Left and right', 'sides'],
+   ],
+   'pos',
+ )}
+ <div class="row"><button class="go" id="a">Play</button>
+      <button class="quiet" id="s">Switch sides</button>${FS ? `<button class="quiet fsb">${fsText()}</button>` : ''}<button class="quiet" id="h">Historical context</button></div>
+      <div id="rules" aria-live="polite"></div>`);
+    // shows which settings are chosen and hides those that make no difference
+    const upd = () => {
+      card
+        .querySelectorAll('[data-k]')
+        .forEach((b) => b.setAttribute('aria-pressed', String(O[b.dataset.k]) === b.dataset.v));
+      const hide = { hard: O.n > 2, pos: !(O.n > 1 && O.touch) };
+      card.querySelectorAll('[data-g]').forEach((g) => (g.hidden = !!hide[g.dataset.g]));
+      $('rules').innerHTML = rules();
+    };
+    upd();
+    card.querySelectorAll('[data-k]').forEach(
+      (b) =>
+        (b.onclick = () => {
+          const v = b.dataset.v,
+            q = b.dataset.k;
+          O[q] = v === 'true' ? true : v === 'false' ? false : q === 'n' ? +v : v;
+          if (q === 'n') O.rp = 0;
+          wins = [0, 0, 0];
+          store();
+          upd();
+        }),
+    );
+    on('a', play);
+    on('s', () => {
+      swap();
+      wins = [0, 0, 0];
+      upd();
+    });
+    on('h', context);
+  }
+
+  /** Puts the joysticks and the sprint button on the map, for the chosen number of players. */
+  function pads() {
+    const box = $('ctl');
+    box.innerHTML = '';
+    if (!O.touch) return;
+    // creates one joystick (stick) or sprint button (act) for the army "who"
+    const mk = (who, where, i, kind, col, label) => {
+      const e = document.createElement(kind === 'act' ? 'button' : 'div');
+      e.className = `${kind} ${where} e${i}${col === '#fff' ? ' w' : ''}`;
+      e.style.setProperty('--c', col);
+      if (kind === 'act') {
+        e.tabIndex = -1;
+        e.innerHTML = `<span>${label}</span>`;
+        e.onpointerdown = (v) => {
+          v.preventDefault();
+          IN[who].act = 1;
+          e.classList.add('dn');
+        };
+        e.onpointerup = e.onpointercancel = e.onpointerleave = () => e.classList.remove('dn');
+      } else {
+        e.innerHTML = `<u></u><u></u><u></u><u></u><i>${label || ''}</i>`;
+        // each joystick follows its own finger, so several people can play on one screen
+        let id = null;
+        const mv = (v) => {
+          const q = e.getBoundingClientRect(),
+            h = q.width / 2,
+            x = (v.clientX - q.left - h) / (h * 0.7),
+            y = (v.clientY - q.top - h) / (h * 0.7),
+            l = Math.max(1, Math.hypot(x, y));
+          IN[who].x = x / l;
+          IN[who].y = y / l;
+          e.lastChild.style.transform = `translate(${(x / l) * h * 0.55}px,${(y / l) * h * 0.55}px)`;
+        };
+        const up = (v) => {
+          if (v.pointerId !== id) return;
+          id = null;
+          IN[who].x = IN[who].y = 0;
+          e.lastChild.style.transform = '';
+          e.classList.remove('dn');
+        };
+        e.onpointerdown = (v) => {
+          v.preventDefault();
+          if (id !== null) return;
+          id = v.pointerId;
+          e.setPointerCapture(id);
+          e.classList.add('dn');
+          mv(v);
+        };
+        e.onpointermove = (v) => {
+          if (v.pointerId === id) mv(v);
+        };
+        e.onpointerup = e.onpointercancel = up;
+      }
+      box.append(e);
+    };
+    // two: controls for a player with a whole edge   corner: for a player who shares an edge
+    const R = roles(),
+      ends = O.pos === 'ends',
+      two = (q, w) => {
+        if (q[0] === 'red') {
+          mk('red', w, 0, 'stick', RED);
+          mk('red', w, 1, 'act', RED, 'Sprint');
+        } else if (q.length === 2) {
+          mk('h0', w, 0, 'stick', BLUE, '1');
+          mk('h1', w, 1, 'stick', BLUE, '2');
+        } else mk(q[0], w, 0, 'stick', q[0] === 'h1' ? '#fff' : BLUE);
+      };
+    const corner = (q, w, i) => {
+      mk(q[0], w, i, 'stick', q[0] === 'red' ? RED : q[0] === 'h1' ? '#fff' : BLUE);
+      if (q[0] === 'red') mk('red', w + ' in', i, 'act', RED, 'Sprint');
+    };
+    if (O.n === 1) return two(R[0], 'bottom');
+    two(R[0], ends ? 'top' : 'left');
+    if (O.n === 2) two(R[1], ends ? 'bottom' : 'right');
+    else {
+      corner(R[1], ends ? 'bottom' : 'right', 0);
+      corner(R[2], ends ? 'bottom' : 'right', 1);
+    }
+  }
+
+  /** Starts a game. */
+  function play() {
+    audio();
+    music('countdown');
+    demo();
+    mode = /autoplay/.test(location.hash) ? 'auto' : 'play';
+    ui.hidden = true;
+    $('menu').hidden = true;
+    pads();
+    live(true);
+    river_(true);
+    told = {};
+    cd = '';
+    hush();
+    $('pz').classList.add('hint');
+    placePause();
+    const now = S;
+    // sounds and messages for everything that happens
+    cbs = (e) => {
+      const t = e[0],
+        n = S.red.n,
+        left = n + (n === 1 ? ' group left' : ' groups left');
+      if (t === 'cross') {
+        tone(392, 784, 0.3);
+        say(
+          e[1] === CROSS ? 'Across!' : `Crossing ${e[1]} of ${CROSS}`,
+          CROSSED[e[1] - 1] + (e[1] < CROSS ? `<em>Next: go to ${TOWN[e[1] - 1][0]}</em>` : ''),
+          { now: 1, ms: 3400 },
+        );
+      } else if (t === 'town') {
+        tone(523, 1046, 0.35, 0.1, 'sine');
+        say(
+          TOWN[e[1]][0] + ' reached',
+          [
+            'Rest and reorganise',
+            'Taken again. Volunteers join: ' + left,
+            'The enemy thinks you are heading north',
+          ][e[1]] + '<em>Next: cross back over the river</em>',
+          { now: 1, ms: 2800 },
+        );
+      } else if (t === 'caught') {
+        boom(0.3, 0.4, 500);
+        say('Caught!', n ? left : 'The last group is gone', { now: 1, red: 1, ms: 1700 });
+      } else if (t === 'dash') tone(180, 360, 0.15, 0.08);
+      else if (t === 'over') {
+        if (S.over.why === 'time') say('Time is up', '', { now: 1, red: 1 });
+        setTimeout(() => {
+          if (S === now) result();
+        }, 1500);
+      }
+    };
+    $('cv').focus({ preventScroll: true });
+  }
+
+  /** The pause button. It is invisible until the mouse comes near, but it can always be clicked. */
+  const pzb = $('pz');
+
+  /** Keeps the pause button on the middle bridge, whatever the size of the window. */
+  function placePause() {
+    const w = $('stage').clientWidth,
+      h = $('stage').clientHeight,
+      z = Math.min(w / W, h / H),
+      [x, y] = XY(riverAt(FERRY[2]), FERRY[2]);
+    pzb.style.left = (w - W * z) / 2 + x * z + 'px';
+    pzb.style.top = (h - H * z) / 2 + y * z + 'px';
+  }
+  new ResizeObserver(placePause).observe($('stage'));
+  $('stage').addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    const b = pzb.getBoundingClientRect();
+    pzb.classList.toggle(
+      'near',
+      Math.hypot(e.clientX - b.left - b.width / 2, e.clientY - b.top - b.height / 2) < 95,
+    );
+  });
+  $('stage').addEventListener('pointerleave', () => pzb.classList.remove('near'));
+
+  /** Pauses or continues. f: true = pause, false = continue, empty = the other one. */
+  function pause(f) {
+    if (mode === 'demo' || S.over) return;
+    paused = f ?? !paused;
+    $('menu').hidden = !paused;
+    river_(!paused);
+    musicPause(paused);
+    if (paused) {
+      $('snd').textContent = 'Sound: ' + (sound ? 'on' : 'off');
+      $('go').focus({ preventScroll: true });
+    } else $('cv').focus({ preventScroll: true });
+  }
+
+  /** The page after a game: who won and the score. */
+  function result() {
+    music('result');
+    const o = S.over,
+      R = S.red,
+      c = R.cross,
+      pts =
+        O.n > 1 || O.side === 'red'
+          ? score(S)
+          : (CROSS - c) * 2 + Math.max(0, CFG.start - (o.win ? R.n : o.why === 'caught' ? 0 : R.n));
+    let h, p;
+    // several players: count the wins. One player: compare with the best score
+    if (O.n > 1) {
+      const ps = [0, 1, 2].slice(0, O.n).filter((q) => (q === O.rp) === o.win);
+      ps.forEach((q) => wins[q]++);
+      h = ps.length > 1 ? `Players ${ps.map((q) => q + 1).join(' and ')} win` : `Player ${ps[0] + 1} wins`;
+      p = o.win
+        ? `The Red Army escapes with ${R.n} ${R.n === 1 ? 'group' : 'groups'}.`
+        : o.why === 'time'
+          ? 'The Red Army runs out of time.'
+          : `The KMT catches the Red Army after ${c} ${c === 1 ? 'crossing' : 'crossings'}.`;
+    } else {
+      const me = O.side,
+        won = o.win === (me === 'red'),
+        rec = pts > O.best[me];
+      if (rec) {
+        O.best[me] = pts;
+        store();
+      }
+      h =
+        me === 'red'
+          ? won
+            ? 'You escape!'
+            : o.why === 'time'
+              ? 'Time is up'
+              : 'Caught!'
+          : won
+            ? 'You caught them!'
+            : 'They got away';
+      p = `${c} of 4 crossings, ${pts} points. ${rec ? 'That’s a new best score.' : `Your best score is ${O.best[me]}.`}`;
+    }
+    demo();
+    show(`<h2>${h}</h2>
+      <p>${p}</p>${
+        O.n > 1
+          ? `<div class="sc">${roles()
+              .map(
+                (q, i) =>
+                  `<div class="${q[0] === 'h1' ? 'w' : ''}" style="--c:${q[0] === 'red' ? RED : BLUE}">Player ${i + 1}<strong>${wins[i]}</strong></div>`,
+              )
+              .join('')}</div>`
+          : ''
+      }
+ <div class="row"><button class="go" id="a">Play again</button>
+      <button class="quiet" id="s">Switch sides</button>
+      <button class="quiet" id="m">Menu</button></div>`);
+    on('a', play);
+    on('s', () => {
+      swap();
+      play();
+      note2();
+    });
+    on('m', title);
+    $('a').focus({ preventScroll: true });
+  }
+
+  /** The page "Historical context". Its content is the constant CONTEXT in section 5. */
+  function context() {
+    show(`<h2>Historical context</h2>
+      ${CONTEXT}
+      <h2>Why does this matter?</h2>
+      ${CONTEXT2}
+      <div class="row"><button class="go" id="a">Play</button>
+      <button class="quiet" id="m">Menu</button></div>`);
+    on('a', play);
+    on('m', title);
+  }
+
+  // buttons of the pause menu
+  on('pz', () => pause());
+  on('go', () => pause(false));
+  on('sw', () => {
+    paused = false;
+    swap();
+    play();
+    note2();
+  });
+  on('mm', () => {
+    $('menu').hidden = true;
+    title();
+  });
+  on('re', () => play());
+  on('snd', () => {
+    sound = !sound;
+    musicGain();
+    $('snd').textContent = 'Sound: ' + (sound ? 'on' : 'off');
+  });
+
+  // full screen: keep the text of the buttons right
+  addEventListener('fullscreenchange', () =>
+    document.querySelectorAll('.fsb').forEach((b) => (b.textContent = fsText())),
+  );
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('.fsb')) {
+      full();
+      if (mode !== 'demo' && !paused) $('cv').focus({ preventScroll: true });
+    }
+  });
+  document.querySelectorAll('.fsb').forEach((b) => (b.hidden = !FS));
+
+  /* ==================================================================
+     9. KEYBOARD
+     ================================================================== */
+
+  /** The keys for up, down, left and right: WASD, arrows and IJKL. Codes, so they work on any keyboard layout. */
+  const W4 = ['KeyW', 'KeyS', 'KeyA', 'KeyD'],
+    A4 = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'],
+    I4 = ['KeyI', 'KeyK', 'KeyJ', 'KeyL'],
+    ALL = [...W4, ...A4, ...I4];
+
+  /** The keys of each player when several share one keyboard. They stay with the player when sides are switched.
+      mv: keys to move   dash: keys to sprint (only used by the Red Army)   name, dn: how the rules page shows them */
+  const KEYS = [
+    { mv: W4, dash: ['Space'], name: 'WASD', dn: 'Space' },
+    { mv: A4, dash: ['Enter', 'NumpadEnter'], name: 'Arrows', dn: 'Enter' },
+    { mv: I4, dash: ['KeyU'], name: 'IJKL', dn: 'U' },
+  ];
+
+  /** The keys that make the Red Army sprint right now. */
+  const dashKeys = () => (O.n > 1 ? KEYS[O.rp].dash : ['Space']);
+
+  /** Turns the pressed keys into directions for the armies. */
+  const axis = () => {
+    const get = (...sets) => {
+        const f = (i) => (sets.some((q) => held[q[i]]) ? 1 : 0);
+        return [f(3) - f(2), f(1) - f(0)];
+      },
+      put = (i, [x, y]) => {
+        i.x = x;
+        i.y = y;
+      };
+    if (O.n > 1) {
+      // every player steers the army they play this round, with their own keys
+      for (const a in IN) put(IN[a], [0, 0]);
+      roles().forEach((q, p) => put(IN[q[0]], get(KEYS[p].mv)));
+    } else if (O.side === 'red') put(IN.red, get(W4, A4));
+    else {
+      put(IN.h0, get(A4));
+      put(IN.h1, get(I4, W4));
+    }
+  };
+  addEventListener('keydown', (e) => {
+    if (mode === 'demo') return;
+    if (paused) {
+      if (e.code === 'KeyP' || e.code === 'Escape') pause(false);
+      return;
+    }
+    if (ALL.includes(e.code)) {
+      e.preventDefault();
+      held[e.code] = 1;
+      axis();
+    } else if (dashKeys().includes(e.code)) {
+      e.preventDefault();
+      if (!e.repeat) IN.red.act = 1;
+    } else if (e.code === 'KeyP' || e.code === 'Escape') pause();
+  });
+  addEventListener('keydown', (e) => {
+    if (e.code === 'KeyF' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) full();
+  });
+  addEventListener('keyup', (e) => {
+    if (ALL.includes(e.code) && held[e.code]) {
+      held[e.code] = 0;
+      axis();
+    }
+  });
+  // let go of all keys when the window loses focus, and pause when the tab is hidden
+  addEventListener('blur', () => {
+    let any = 0;
+    for (const q in held) {
+      any |= held[q];
+      held[q] = 0;
+    }
+    if (any) axis();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) pause(true);
+  });
+
+  /* ==================================================================
+     10. START
+     ================================================================== */
+
+  /** Paints the map, opens the scene and shows the game menu. Runs only once. */
+  let began = false;
+  const begin = () => {
+    if (began) return;
+    began = true;
+    k.loadSprite('board', board());
+    k.onLoad(() => {
+      k.go('map');
+      title();
+    });
+  };
+
+  // wait for the fonts, because they are painted into the map, but not longer than 2.5 seconds
+  try {
+    Promise.race([
+      Promise.all([
+        document.fonts.load('20px "Ma Shan Zheng"', '扎西遵义古蔺赤水河'),
+        document.fonts.load('700 19px "Averia Serif Libre"', 'Zunyi'),
+      ]),
+      new Promise((r) => setTimeout(r, 2500)),
+    ]).then(begin, begin);
+  } catch (e) {
+    begin();
+  }
+}
+</script>
+</body>
+</html>
